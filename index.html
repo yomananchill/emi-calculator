@@ -88,6 +88,7 @@ input[type=range]{width:100%;margin:10px 0 0;accent-color:var(--accent)}
     <label for="xoM">Paid in month number <span class="words" id="xoMW"></span></label>
     <div class="inrow"><input id="xoM" type="number" inputmode="numeric" min="1" step="1" value="24"><span>of the loan</span></div>
   </div>
+  <p class="hint" style="margin:10px 0 0">Count months from your first EMI: month 1 is the first EMI, month 12 is the end of year 1, month 60 is the end of year 5. Example: loan started in January 2025 and you will pay extra in June 2027, so enter 30. The earlier you pay, the more interest you save.</p>
 </section>
 
 <div class="stack">
@@ -233,7 +234,7 @@ td.x{color:var(--good)}
 
   function render(){
     var P=num('amt'),rate=num('rate'),yrs=Math.round(num('yrs')),xm=num('xm'),xl=num('xl'),xo=num('xo'),xoM=Math.max(1,Math.round(num('xoM')));
-    $('xoMW').textContent='year '+Math.ceil(xoM/12);
+    $('xoMW').textContent='year '+Math.ceil(xoM/12)+', month '+((xoM-1)%12+1);
     $('amtW').textContent=words(P);
     $('yrsW').textContent=yrs?(yrs*12)+' months':'';
     if(P<=0||yrs<=0){
