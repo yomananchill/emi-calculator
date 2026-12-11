@@ -109,9 +109,28 @@ input[type=range]{width:100%;margin:10px 0 0;accent-color:var(--accent)}
     <div class="inrow"><input id="xoM" type="number" inputmode="numeric" min="1" step="1" value="24"><span>of the loan</span></div>
   </div>
   <p class="hint" style="margin:10px 0 0">Count months from your first EMI: month 1 is the first EMI, month 12 is the end of year 1, month 60 is the end of year 5. Example: loan started in January 2025 and you will pay extra in June 2027, so enter 30. The earlier you pay, the more interest you save.</p>
+  <hr class="sep">
+  <h2>Debt-free goal</h2>
+  <div class="field" style="margin-bottom:0">
+    <label for="goal">I want to finish the loan in</label>
+    <div class="inrow"><input id="goal" type="number" inputmode="decimal" min="1" step="1" placeholder="e.g. 12"><span>years</span></div>
+  </div>
+  <p class="hint" id="goalOut" style="margin:10px 0 0" aria-live="polite">Enter a target and see how much extra to pay each month.</p>
+  <button class="btn" id="goalUse" type="button" hidden style="margin-top:10px">Use this amount</button>
 </section>
 
 <div class="stack">
+
+<style>
+.sum{background:var(--accent-soft);border-color:transparent}
+.sum p{margin:0 0 14px;font-size:17px;line-height:1.5}
+.btn{font:500 14px var(--body);color:var(--accent);background:var(--panel);border:1px solid var(--accent);border-radius:8px;padding:8px 14px;cursor:pointer}
+.btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+</style>
+<section class="panel sum" aria-label="Summary in plain words">
+  <p id="sum" aria-live="polite"></p>
+  <button class="btn" id="share" type="button">Share these numbers</button>
+</section>
 
 <style>
 .hero{display:grid;grid-template-columns:minmax(0,1fr) 150px;gap:20px;align-items:center}
@@ -262,6 +281,7 @@ td.x{color:var(--good)}
       $('emi').textContent='—';$('tInt').textContent='—';$('tPay').textContent='—';$('iPct').textContent='—';
       $('saves').innerHTML='<p class="none">Enter a loan amount and a tenure of at least 1 year.</p>';
       $('chart').innerHTML='';$('scen').innerHTML='';$('sched').innerHTML='';$('morNote').hidden=true;
+      $('sum').textContent='Enter your loan details to see a summary.';$('goalOut').textContent='';$('goalUse').hidden=true;
       return;
     }
     var n=yrs*12;
@@ -306,6 +326,29 @@ td.x{color:var(--good)}
       return '<tr><td>'+o.n+'</td><td>'+dur(o.s.months)+'</td><td>'+dur(base.months-o.s.months)+'</td><td class="x">'+inr(base.tInt-o.s.tInt)+'</td></tr>';
     }).join('');
 
+    // plain-words summary
+    var hasPlan=plan.months<base.months;
+    $('sum').innerHTML='On a <b>'+short(P0)+'</b> loan you pay <b>'+short(tI)+'</b> as interest, so <b>'+short(total)+'</b> in all. '+
+      (hasPlan
+        ?'With your extra payments you finish in <b>'+dur(plan.months)+'</b> instead of '+dur(base.months)+' and save <b>'+short(base.tInt-plan.tInt)+'</b>.'
+        :'Paying just <b>'+inr(base.emi*0.1)+'</b> more a month would close it <b>'+dur(base.months-sc[1].s.months)+'</b> sooner and save <b>'+short(base.tInt-sc[1].s.tInt)+'</b>.');
+
+    // debt-free goal: smallest extra monthly payment that closes the loan in time,
+    // on top of any yearly or one-time payments already entered
+    var gy=num('goal'),go=$('goalOut'),gb=$('goalUse');gb.hidden=true;
+    if(!gy){go.textContent='Enter a target and see how much extra to pay each month.'}
+    else if(gy*12>=base.months){go.textContent='That is your current tenure or longer, so no extra payment is needed.'}
+    else{
+      var gm=Math.max(1,Math.round(gy*12)),lo=0,hi=P;
+      if(sim(P,rate,n,0,xl,1,xo,xoM).months<=gm){go.textContent='Your yearly and one-time payments already get you there.'}
+      else{
+        for(var q=0;q<40;q++){var mid=(lo+hi)/2;if(sim(P,rate,n,mid,xl,1,xo,xoM).months<=gm)hi=mid;else lo=mid}
+        goalX=Math.ceil(hi/100)*100;
+        go.textContent='Pay '+inr(goalX)+' extra every month ('+inr(base.emi+goalX)+' in all) to finish in '+dur(gm)+'.';
+        gb.hidden=false;
+      }
+    }
+
     // schedule
     $('sched').innerHTML=plan.rows.map(function(r){
       return '<tr><td>'+r.y+'</td><td>'+inr(r.p)+'</td><td class="i">'+inr(r.i)+'</td><td class="x">'+(r.x>0.5?inr(r.x):'—')+'</td><td>'+inr(r.b)+'</td></tr>';
@@ -315,7 +358,9 @@ td.x{color:var(--good)}
   }
 
   function drawChart(P,n,a,b){
-    var W=640,H=270,L=62,R=14,T=12,B=30,pw=W-L-R,ph=H-T-B;
+    // Draw at the real on-screen width so axis text stays 11px on phones instead of shrinking.
+    var W=Math.max(300,Math.min(640,$('chart').parentNode.clientWidth||640)),H=W<480?230:270,L=62,R=14,T=12,B=30,pw=W-L-R,ph=H-T-B;
+    $('chart').setAttribute('viewBox','0 0 '+W+' '+(H+6));
     var X=function(m){return L+m/n*pw},Y=function(v){return T+ph-(v/P)*ph};
     function path(s){return s.map(function(v,i){return (i?'L':'M')+X(i).toFixed(1)+' '+Y(v).toFixed(1)}).join('')}
     var g='';
@@ -339,20 +384,32 @@ td.x{color:var(--good)}
     $(p[0]).addEventListener('input',function(){$(p[1]).value=$(p[0]).value;render()});
     $(p[1]).addEventListener('input',function(){$(p[0]).value=$(p[1]).value;render()});
   });
-  ['xm','xl','xo','xoM','mor'].forEach(function(id){$(id).addEventListener('input',render)});
+  ['xm','xl','xo','xoM','mor','goal'].forEach(function(id){$(id).addEventListener('input',render)});
   $('payInt').addEventListener('change',render);
+  window.addEventListener('resize',render);
+  var goalX=0;
+  $('goalUse').addEventListener('click',function(){$('xm').value=goalX;render()});
+
+  // Share: the numbers travel in the part of the link after #, which is never sent to a server.
+  $('share').addEventListener('click',function(){
+    var b=this,u=location.href.split('#')[0]+'#'+mode+'&'+ids.map(function(id){return id+'='+encodeURIComponent($(id).value)}).join('&')+($('payInt').checked?'&payInt=1':'');
+    function ask(){prompt('Copy this link',u)}
+    if(navigator.share){navigator.share({title:document.title,url:u}).catch(function(){})}
+    else if(navigator.clipboard){navigator.clipboard.writeText(u).then(function(){b.textContent='Link copied';setTimeout(function(){b.textContent='Share these numbers'},2000)},ask)}
+    else ask();
+  });
 
   // Tabs: each loan type keeps its own inputs.
-  var mode='home',ids=['amt','rate','yrs','xm','xl','xo','xoM','mor'];
+  var mode='home',ids=['amt','rate','yrs','xm','xl','xo','xoM','mor','goal'];
   var cfg={
     home:{h:'Home loan EMI calculator',yl:'Tenure',amtR:[100000,50000000,50000],yrsR:30,foot:$('foot').textContent,
-      v:{amt:5000000,rate:8.5,yrs:20,xm:5000,xl:0,xo:0,xoM:24,mor:0}},
+      v:{amt:5000000,rate:8.5,yrs:20,xm:5000,xl:0,xo:0,xoM:24,mor:0,goal:''}},
     student:{h:'Student loan EMI calculator',yl:'Repayment tenure',amtR:[50000,15000000,25000],yrsR:15,
       foot:'Indicative figures using a fixed rate. Assumes the whole amount is disbursed on day one and simple interest before EMI starts; real education loans are released in instalments, so actual interest is usually a little lower, and some lenders compound it. Check your sanction letter for the exact method and any prepayment charge.',
-      v:{amt:1000000,rate:10.5,yrs:10,xm:2000,xl:0,xo:0,xoM:24,mor:30}}
+      v:{amt:1000000,rate:10.5,yrs:10,xm:2000,xl:0,xo:0,xoM:24,mor:30,goal:''}}
   };
-  function setMode(m){
-    ids.forEach(function(id){cfg[mode].v[id]=$(id).value});
+  function setMode(m,first){
+    if(!first)ids.forEach(function(id){cfg[mode].v[id]=$(id).value});
     mode=m;var c=cfg[m];
     ids.forEach(function(id){$(id).value=c.v[id]});
     var a=$('amtR');a.min=c.amtR[0];a.max=c.amtR[1];a.step=c.amtR[2];a.value=$('amt').value;
@@ -364,7 +421,14 @@ td.x{color:var(--good)}
     render();
   }
   ['home','student'].forEach(function(k){$('tab-'+k).addEventListener('click',function(){if(k!==mode)setMode(k)})});
-  setMode(location.hash==='#student'?'student':'home');
+  // A shared link looks like #student&amt=1000000&rate=10.5... Only known fields with numeric values are used.
+  var hp=location.hash.slice(1).split('&'),m0=hp[0]==='student'?'student':'home';
+  hp.slice(1).forEach(function(kv){
+    var p=kv.split('='),v=parseFloat(p[1]);
+    if(p[0]==='payInt')$('payInt').checked=p[1]==='1';
+    else if(ids.indexOf(p[0])>=0&&isFinite(v)&&v>=0)cfg[m0].v[p[0]]=v;
+  });
+  setMode(m0,true);
 })();
 </script>
 </body>
