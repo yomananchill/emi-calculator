@@ -71,14 +71,22 @@ input[type=range]{width:100%;margin:10px 0 0;accent-color:var(--accent)}
   </div>
   <hr class="sep">
   <h2>Prepayment plan</h2>
-  <p class="hint">Example values are filled in. Set both to 0 to see the plain EMI schedule.</p>
+  <p class="hint">Example values are filled in. Set all amounts to 0 to see the plain EMI schedule.</p>
   <div class="field">
     <label for="xm">Extra payment every month</label>
     <div class="inrow"><span>₹</span><input id="xm" type="number" inputmode="numeric" min="0" step="500" value="5000"></div>
   </div>
-  <div class="field" style="margin-bottom:0">
+  <div class="field">
     <label for="xl">Lump sum once a year <span class="words">(e.g. bonus)</span></label>
     <div class="inrow"><span>₹</span><input id="xl" type="number" inputmode="numeric" min="0" step="10000" value="0"></div>
+  </div>
+  <div class="field">
+    <label for="xo">One-time payment <span class="words">(paid just once)</span></label>
+    <div class="inrow"><span>₹</span><input id="xo" type="number" inputmode="numeric" min="0" step="10000" value="0"></div>
+  </div>
+  <div class="field" style="margin-bottom:0">
+    <label for="xoM">Paid in month number <span class="words" id="xoMW"></span></label>
+    <div class="inrow"><input id="xoM" type="number" inputmode="numeric" min="1" step="1" value="24"><span>of the loan</span></div>
   </div>
 </section>
 
@@ -204,12 +212,13 @@ td.x{color:var(--good)}
     return P*r*f/(f-1);
   }
   // Month-by-month reducing balance. extraM is added every month, lump on every 12th month.
-  function sim(P,rate,n,extraM,lump,emiBoost){
+  // oneAmt is paid a single time, in month oneM.
+  function sim(P,rate,n,extraM,lump,emiBoost,oneAmt,oneM){
     var r=rate/1200,emi=emiOf(P,rate,n)*(emiBoost||1);
     var bal=P,m=0,tInt=0,rows=[],series=[P],yP=0,yI=0,yX=0;
     while(bal>0.5&&m<n+600){
       m++;
-      var i=bal*r,sched=emi-i,ex=extraM+(m%12===0?lump:0);
+      var i=bal*r,sched=emi-i,ex=extraM+(m%12===0?lump:0)+(m===oneM?(oneAmt||0):0);
       if(sched>bal){sched=bal;ex=0}
       else if(sched+ex>bal){ex=bal-sched}
       bal-=sched+ex;tInt+=i;yP+=sched;yI+=i;yX+=ex;
@@ -223,7 +232,8 @@ td.x{color:var(--good)}
   function num(id){var v=parseFloat($(id).value);return isFinite(v)&&v>=0?v:0}
 
   function render(){
-    var P=num('amt'),rate=num('rate'),yrs=Math.round(num('yrs')),xm=num('xm'),xl=num('xl');
+    var P=num('amt'),rate=num('rate'),yrs=Math.round(num('yrs')),xm=num('xm'),xl=num('xl'),xo=num('xo'),xoM=Math.max(1,Math.round(num('xoM')));
+    $('xoMW').textContent='year '+Math.ceil(xoM/12);
     $('amtW').textContent=words(P);
     $('yrsW').textContent=yrs?(yrs*12)+' months':'';
     if(P<=0||yrs<=0){
@@ -233,7 +243,7 @@ td.x{color:var(--good)}
       return;
     }
     var n=yrs*12;
-    var base=sim(P,rate,n,0,0),plan=sim(P,rate,n,xm,xl);
+    var base=sim(P,rate,n,0,0),plan=sim(P,rate,n,xm,xl,1,xo,xoM);
     var total=P+base.tInt;
     $('emi').textContent=inr(base.emi);
     $('tInt').textContent=inr(base.tInt);
@@ -244,8 +254,10 @@ td.x{color:var(--good)}
 
     // prepayment summary
     var sv=$('saves');
-    if(xm<=0&&xl<=0){
-      sv.innerHTML='<p class="none" style="grid-column:1/-1">Add an extra monthly amount or a yearly lump sum to see the effect.</p>';
+    if(xm<=0&&xl<=0&&xo<=0){
+      sv.innerHTML='<p class="none" style="grid-column:1/-1">Add an extra monthly amount, a yearly lump sum or a one-time payment to see the effect.</p>';
+    }else if(plan.months===base.months&&base.tInt-plan.tInt<1){
+      sv.innerHTML='<p class="none" style="grid-column:1/-1">No effect: the one-time payment month falls after the loan has already closed.</p>';
     }else{
       sv.innerHTML=
         '<div class="save"><b>'+dur(plan.months)+'</b><span>New loan term (was '+dur(base.months)+')</span></div>'+
@@ -297,7 +309,7 @@ td.x{color:var(--good)}
     $(p[0]).addEventListener('input',function(){$(p[1]).value=$(p[0]).value;render()});
     $(p[1]).addEventListener('input',function(){$(p[0]).value=$(p[1]).value;render()});
   });
-  ['xm','xl'].forEach(function(id){$(id).addEventListener('input',render)});
+  ['xm','xl','xo','xoM'].forEach(function(id){$(id).addEventListener('input',render)});
   render();
 })();
 </script>
