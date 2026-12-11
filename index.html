@@ -33,8 +33,20 @@ header p{margin:6px 0 0;color:var(--muted);max-width:62ch}
 h2{font:600 13px/1.2 var(--body);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-bottom:14px}
 </style>
 <div class="wrap">
+<style>
+.tabs{display:flex;gap:6px;margin-bottom:18px;border-bottom:1px solid var(--line)}
+.tabs button{font:500 15px var(--body);color:var(--muted);background:none;border:0;border-bottom:3px solid transparent;padding:10px 14px;margin-bottom:-1px;cursor:pointer}
+.tabs button[aria-selected=true]{color:var(--accent);border-bottom-color:var(--accent)}
+.tabs button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.chk{display:flex;gap:8px;align-items:flex-start;font-size:14px;margin-top:14px;cursor:pointer}
+.chk input{margin-top:3px;accent-color:var(--accent)}
+</style>
+<div class="tabs" role="tablist" aria-label="Loan type">
+  <button id="tab-home" role="tab" aria-selected="true" type="button">Home loan</button>
+  <button id="tab-student" role="tab" aria-selected="false" type="button">Student loan</button>
+</div>
 <header>
-  <h1>Home loan EMI calculator</h1>
+  <h1 id="ttl">Home loan EMI calculator</h1>
   <p>Work out your monthly EMI, then test extra payments to see how much sooner the loan closes and how much interest you save.</p>
 </header>
 
@@ -65,9 +77,17 @@ input[type=range]{width:100%;margin:10px 0 0;accent-color:var(--accent)}
     <input id="rateR" type="range" min="5" max="15" step="0.05" value="8.5" aria-label="Interest rate slider">
   </div>
   <div class="field">
-    <label for="yrs">Tenure <span class="words" id="yrsW"></span></label>
+    <label for="yrs"><span id="yrsL">Tenure</span> <span class="words" id="yrsW"></span></label>
     <div class="inrow"><input id="yrs" type="number" inputmode="numeric" min="1" max="40" step="1" value="20"><span>years</span></div>
     <input id="yrsR" type="range" min="1" max="30" step="1" value="20" aria-label="Tenure slider">
+  </div>
+  <div id="stu" hidden>
+    <div class="field" style="margin-bottom:0">
+      <label for="mor">Months before EMI starts <span class="words">(course + grace)</span></label>
+      <div class="inrow"><input id="mor" type="number" inputmode="numeric" min="0" max="120" step="1" value="0"><span>months</span></div>
+    </div>
+    <p class="hint" style="margin:10px 0 0">Usually the course length plus 6 to 12 months. Interest keeps adding up in this period even though no EMI is due.</p>
+    <label class="chk"><input id="payInt" type="checkbox"> <span>I will pay the interest every month while studying</span></label>
   </div>
   <hr class="sep">
   <h2>Prepayment plan</h2>
@@ -124,6 +144,7 @@ input[type=range]{width:100%;margin:10px 0 0;accent-color:var(--accent)}
     </svg>
   </div>
   <div class="dleg"><span><i class="dot" style="background:var(--accent)"></i>Principal</span><span><i class="dot" style="background:var(--interest)"></i>Interest</span></div>
+  <p class="note" id="morNote" hidden style="margin-top:12px"></p>
 </section>
 
 <style>
@@ -184,7 +205,7 @@ td.x{color:var(--good)}
 </section>
 
 <style>.note{font-size:13px;color:var(--muted);margin:0}</style>
-<p class="note">Indicative figures using a fixed rate and monthly reducing balance. Your lender's EMI can differ by a few rupees through rounding, and floating rates change over time. Floating-rate home loans to individuals generally carry no prepayment charge under RBI rules; check your sanction letter if the rate is fixed.</p>
+<p class="note" id="foot">Indicative figures using a fixed rate and monthly reducing balance. Your lender's EMI can differ by a few rupees through rounding, and floating rates change over time. Floating-rate home loans to individuals generally carry no prepayment charge under RBI rules; check your sanction letter if the rate is fixed.</p>
 
 </div>
 </div>
@@ -240,16 +261,24 @@ td.x{color:var(--good)}
     if(P<=0||yrs<=0){
       $('emi').textContent='—';$('tInt').textContent='—';$('tPay').textContent='—';$('iPct').textContent='—';
       $('saves').innerHTML='<p class="none">Enter a loan amount and a tenure of at least 1 year.</p>';
-      $('chart').innerHTML='';$('scen').innerHTML='';$('sched').innerHTML='';
+      $('chart').innerHTML='';$('scen').innerHTML='';$('sched').innerHTML='';$('morNote').hidden=true;
       return;
     }
     var n=yrs*12;
+    // Student loan: simple interest for the months before EMI starts. Unless it is paid
+    // as it accrues, it is added to the balance the EMI is worked out on.
+    var mor=mode==='student'?Math.round(num('mor')):0,payInt=$('payInt').checked,morInt=P*rate/1200*mor,P0=P;
+    if(!payInt)P+=morInt;
+    var mn=$('morNote');mn.hidden=!(morInt>0);
+    mn.textContent=payInt
+      ?'During the '+mor+'-month study period you pay about '+inr(morInt/mor)+' a month as interest ('+inr(morInt)+' in all). EMI then starts on '+inr(P)+'.'
+      :inr(morInt)+' of interest builds up over the '+mor+'-month study period, so your EMI starts on a balance of '+inr(P)+'.';
     var base=sim(P,rate,n,0,0),plan=sim(P,rate,n,xm,xl,1,xo,xoM);
-    var total=P+base.tInt;
+    var tI=morInt+base.tInt,total=P0+tI;
     $('emi').textContent=inr(base.emi);
-    $('tInt').textContent=inr(base.tInt);
+    $('tInt').textContent=inr(tI);
     $('tPay').textContent=inr(total);
-    var pct=base.tInt/total*100;
+    var pct=tI/total*100;
     $('iPct').textContent=pct.toFixed(1)+'%';
     $('dp').setAttribute('stroke-dasharray',(100-pct).toFixed(2)+' '+pct.toFixed(2));
 
@@ -310,8 +339,32 @@ td.x{color:var(--good)}
     $(p[0]).addEventListener('input',function(){$(p[1]).value=$(p[0]).value;render()});
     $(p[1]).addEventListener('input',function(){$(p[0]).value=$(p[1]).value;render()});
   });
-  ['xm','xl','xo','xoM'].forEach(function(id){$(id).addEventListener('input',render)});
-  render();
+  ['xm','xl','xo','xoM','mor'].forEach(function(id){$(id).addEventListener('input',render)});
+  $('payInt').addEventListener('change',render);
+
+  // Tabs: each loan type keeps its own inputs.
+  var mode='home',ids=['amt','rate','yrs','xm','xl','xo','xoM','mor'];
+  var cfg={
+    home:{h:'Home loan EMI calculator',yl:'Tenure',amtR:[100000,50000000,50000],yrsR:30,foot:$('foot').textContent,
+      v:{amt:5000000,rate:8.5,yrs:20,xm:5000,xl:0,xo:0,xoM:24,mor:0}},
+    student:{h:'Student loan EMI calculator',yl:'Repayment tenure',amtR:[50000,15000000,25000],yrsR:15,
+      foot:'Indicative figures using a fixed rate. Assumes the whole amount is disbursed on day one and simple interest before EMI starts; real education loans are released in instalments, so actual interest is usually a little lower, and some lenders compound it. Check your sanction letter for the exact method and any prepayment charge.',
+      v:{amt:1000000,rate:10.5,yrs:10,xm:2000,xl:0,xo:0,xoM:24,mor:30}}
+  };
+  function setMode(m){
+    ids.forEach(function(id){cfg[mode].v[id]=$(id).value});
+    mode=m;var c=cfg[m];
+    ids.forEach(function(id){$(id).value=c.v[id]});
+    var a=$('amtR');a.min=c.amtR[0];a.max=c.amtR[1];a.step=c.amtR[2];a.value=$('amt').value;
+    $('yrsR').max=c.yrsR;$('yrsR').value=$('yrs').value;$('rateR').value=$('rate').value;
+    $('ttl').textContent=c.h;document.title=c.h;$('yrsL').textContent=c.yl;$('foot').textContent=c.foot;
+    $('stu').hidden=m!=='student';
+    ['home','student'].forEach(function(k){$('tab-'+k).setAttribute('aria-selected',k===m)});
+    try{history.replaceState(null,'','#'+m)}catch(e){}
+    render();
+  }
+  ['home','student'].forEach(function(k){$('tab-'+k).addEventListener('click',function(){if(k!==mode)setMode(k)})});
+  setMode(location.hash==='#student'?'student':'home');
 })();
 </script>
 </body>
